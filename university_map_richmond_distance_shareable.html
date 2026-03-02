@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>University Map + Distances from Richmond, VA</title>
+
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+
+  <style>
+    html, body { height: 100%; margin: 0; }
+    body { display: flex; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    #sidebar {
+      width: 360px; max-width: 45vw; border-right: 1px solid #ddd;
+      padding: 12px 12px 8px; overflow: auto; box-sizing: border-box;
+    }
+    #map { flex: 1; height: 100vh; }
+    h1 { font-size: 16px; margin: 0 0 8px; }
+    .sub { font-size: 12px; color: #555; margin-bottom: 10px; line-height: 1.35; }
+    .controls { display: grid; gap: 8px; margin-bottom: 10px; }
+    input[type="text"] { width: 100%; padding: 8px 10px; border: 1px solid #ccc; border-radius: 8px; }
+    .row { display: flex; gap: 8px; align-items: center; }
+    select { flex: 1; padding: 8px 10px; border: 1px solid #ccc; border-radius: 8px; }
+    button { padding: 8px 10px; border: 1px solid #ccc; border-radius: 8px; background: #f7f7f7; cursor: pointer; }
+    button:hover { background: #f0f0f0; }
+    .list { margin: 0; padding: 0; list-style: none; }
+    .item {
+      padding: 8px 8px; border-bottom: 1px solid #eee; cursor: pointer;
+      display: flex; justify-content: space-between; gap: 10px;
+    }
+    .item:hover { background: #fafafa; }
+    .name { font-size: 13px; }
+    .dist { font-size: 12px; color: #555; white-space: nowrap; }
+    .pill {
+      display: inline-block; padding: 2px 8px; border: 1px solid #ddd; border-radius: 999px;
+      font-size: 11px; color: #444; margin-right: 6px; background: #fff;
+    }
+    .note { font-size: 11px; color: #666; margin-top: 10px; line-height: 1.35; }
+  </style>
+</head>
+<body>
+  <div id="sidebar">
+    <h1>Universities mapped + distance from Richmond, VA</h1>
+    <div class="sub">
+      Pins are auto-geocoded. Click a pin (or a school in the list) to see distance from Richmond.
+      <div style="margin-top:6px;">
+        <span class="pill">Richmond origin</span>
+        <span class="pill">Distance rings</span>
+        <span class="pill">Sortable list</span>
+      </div>
+    </div>
+
+    <div class="controls">
+      <input id="search" type="text" placeholder="Search schools (e.g., 'UCLA', 'William & Mary')"/>
+      <div class="row">
+        <select id="sort">
+          <option value="distance">Sort: nearest to farthest</option>
+          <option value="name">Sort: A → Z</option>
+        </select>
+        <button id="fit">Fit map</button>
+      </div>
+    </div>
+
+    <ul id="list" class="list"></ul>
+
+    <div class="note">
+      This version is “shareable” by hosting this HTML file (GitHub Pages / Netlify Drop / Drive web hosting, etc.).
+      It uses public OpenStreetMap geocoding (Nominatim) with no API key, so loading happens sequentially.
+    </div>
+  </div>
+
+  <div id="map"></div>
+
+<script>
+  // ---- Settings ----
+  const origin = {
+    name: "Richmond, VA",
+    // Richmond city center (approx). You can change to your office address if you want.
+    lat: 37.5407,
+    lon: -77.4360
+  };
+
+  const schools = ["University of Tampa", "University of Southern California", "Vanderbilt University", "Penn State University", "University of Denver", "Harvard University", "University of Colorado Boulder", "University of California, Los Angeles", "Cornell University", "Brown University", "University of South Florida", "Georgetown University", "Arizona State University", "San Diego State University", "University of Richmond", "Virginia Commonwealth University", "James Madison University", "Marquette University", "Towson University", "George Mason University", "American University", "College of the Holy Cross", "Jacksonville University", "University of Delaware", "Villanova University", "University of Rhode Island", "Drexel University", "Fairfield University", "Lehigh University", "Tufts University", "Salisbury University", "Wesleyan University", "Middlebury College", "College of William & Mary", "Florida State University", "Christopher Newport University", "Wofford College", "George Washington University", "St. Joseph's University", "Colgate University", "University of California, Berkeley", "University of California, San Diego", "Xavier University", "University of North Carolina at Charlotte", "Flagler College", "Columbia University", "Bates College", "Winthrop University", "Boston University", "Davidson College", "Furman University", "Temple University", "University of Connecticut", "University of Massachusetts Amherst", "University of Massachusetts Lowell", "University of Vermont", "Virginia Tech", "Amherst College", "Stetson University", "Coastal Carolina University", "University of Cincinnati", "Colorado College", "Smith College", "Vassar College", "Embry-Riddle Aeronautical University", "Adelphi University", "University of Oregon", "Monmouth University", "Elon University"];
+
+  // ---- Map ----
+  const map = L.map('map').setView([39.5, -98.35], 4);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 18,
+    attribution: '&copy; OpenStreetMap contributors'
+  }).addTo(map);
+
+  const originMarker = L.circleMarker([origin.lat, origin.lon], {
+    radius: 8, weight: 2, fillOpacity: 0.8
+  }).addTo(map).bindPopup(`<b>${origin.name}</b><br/>Origin point`);
+
+  // Distance rings (miles)
+  const rings = [250, 500, 1000, 1500];
+  rings.forEach(mi => {
+    L.circle([origin.lat, origin.lon], {
+      radius: mi * 1609.344, // meters
+      weight: 1, fillOpacity: 0
+    }).addTo(map).bindTooltip(`${mi} mi`, {permanent: false});
+  });
+
+  // ---- Utilities ----
+  function haversineMiles(lat1, lon1, lat2, lon2) {
+    const toRad = d => d * Math.PI / 180;
+    const R = 3958.7613; // miles
+    const dLat = toRad(lat2 - lat1);
+    const dLon = toRad(lon2 - lon1);
+    const a =
+      Math.sin(dLat/2) * Math.sin(dLat/2) +
+      Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+      Math.sin(dLon/2) * Math.sin(dLon/2);
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+    return R * c;
+  }
+
+  async function geocode(place) {
+    const url = "https://nominatim.openstreetmap.org/search?format=json&limit=1&q=" + encodeURIComponent(place);
+    const res = await fetch(url, { headers: { "Accept": "application/json" } });
+    const data = await res.json();
+    if (data && data.length) {
+      return {
+        lat: parseFloat(data[0].lat),
+        lon: parseFloat(data[0].lon),
+        display: data[0].display_name
+      };
+    }
+    return null;
+  }
+
+  const markers = new Map();   // name -> marker
+  let rows = [];               // {name, lat, lon, miles}
+
+  // ---- UI ----
+  const listEl = document.getElementById("list");
+  const searchEl = document.getElementById("search");
+  const sortEl = document.getElementById("sort");
+  const fitBtn = document.getElementById("fit");
+
+  function renderList() {
+    const q = (searchEl.value || "").toLowerCase().trim();
+    const sortBy = sortEl.value;
+
+    let filtered = rows.filter(r => r.name.toLowerCase().includes(q));
+
+    if (sortBy === "name") {
+      filtered.sort((a,b) => a.name.localeCompare(b.name));
+    } else {
+      filtered.sort((a,b) => a.miles - b.miles);
+    }
+
+    listEl.innerHTML = "";
+    filtered.forEach(r => {
+      const li = document.createElement("li");
+      li.className = "item";
+      li.innerHTML = `<span class="name">${r.name}</span><span class="dist">${r.miles.toFixed(0)} mi</span>`;
+      li.onclick = () => {
+        const m = markers.get(r.name);
+        if (m) {
+          map.setView(m.getLatLng(), Math.max(map.getZoom(), 8));
+          m.openPopup();
+        }
+      };
+      listEl.appendChild(li);
+    });
+  }
+
+  searchEl.addEventListener("input", renderList);
+  sortEl.addEventListener("change", renderList);
+  fitBtn.addEventListener("click", () => {
+    const group = L.featureGroup([originMarker, ...markers.values()]);
+    map.fitBounds(group.getBounds().pad(0.15));
+  });
+
+  // ---- Load all schools ----
+  (async () => {
+    // Geocode sequentially to be gentle on the public service.
+    for (const schoolName of schools) {
+      try {
+        const result = await geocode(schoolName);
+        if (!result) continue;
+
+        const miles = haversineMiles(origin.lat, origin.lon, result.lat, result.lon);
+
+        const marker = L.marker([result.lat, result.lon]).addTo(map);
+        marker.bindPopup(`
+          <b>${schoolName}</b><br/>
+          Distance from Richmond: <b>${miles.toFixed(0)} miles</b><br/>
+          <span style="font-size:12px;color:#555;">${result.display}</span>
+        `);
+
+        markers.set(schoolName, marker);
+        rows.push({name: schoolName, lat: result.lat, lon: result.lon, miles: miles});
+        renderList();
+      } catch (e) {
+        console.warn("Geocode failed for", schoolName, e);
+      }
+    }
+
+    // Fit once after loading
+    if (markers.size) {
+      const group = L.featureGroup([originMarker, ...markers.values()]);
+      map.fitBounds(group.getBounds().pad(0.15));
+    }
+  })();
+</script>
+</body>
+</html>
